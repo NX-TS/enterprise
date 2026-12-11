@@ -262,7 +262,7 @@
 
     <div class="nav-group"><span>Keuangan</span>
       <a data-page="jurnal"><span class="ic">≡</span>Jurnal &amp; Kas</a>
-      <a data-page="soon" data-soon="laporan"><span class="ic">▦</span>Laporan<span class="soon">Segera</span></a>
+      <a data-page="laporan"><span class="ic">▦</span>Laporan</a>
     </div>
 
     <div class="nav-group"><span>Sistem</span>
@@ -314,7 +314,7 @@
               <li><span class="dot done">✓</span><div><b>Quotation → PO → Surat Jalan → Invoice</b><small>PDF &amp; nomor otomatis per perusahaan</small></div></li>
               <li><span class="dot done">✓</span><div><b>PO Supplier &amp; Penerimaan</b><small>Stok &amp; harga rata-rata otomatis</small></div></li>
               <li><span class="dot done">✓</span><div><b>Jurnal Otomatis</b><small>Penjualan, pembelian, pembayaran, HPP, ongkir</small></div></li>
-              <li><span class="dot next">4</span><div><b>Laporan &amp; Dashboard Keuangan</b><small>Laba rugi, neraca, arus kas</small></div></li>
+              <li><span class="dot done">✓</span><div><b>Laporan Keuangan</b><small>Laba rugi per NX/TS, neraca, arus kas, umur piutang</small></div></li>
             </ul>
           </div>
         </div>
@@ -351,7 +351,7 @@
           <div class="card-b">
             <div class="fgrid">
               <div class="fld"><label>Password lama</label><input type="password" id="pwOld" autocomplete="current-password"></div>
-              <div class="fld"><label>Password baru (min. 8 karakter)</label><input type="password" id="pwNew" autocomplete="new-password"></div>
+              <div class="fld"><label>Password baru (min. 6 karakter)</label><input type="password" id="pwNew" autocomplete="new-password"></div>
             </div>
             <div style="margin-top:12px"><button class="btn" id="btnPw">Ganti password</button></div>
             <div id="pwOut"></div>
@@ -1699,6 +1699,915 @@ function jumlahLampiran(type, no) {
 }
 </script>
 
+    <!-- ============================================================
+     LAPORAN KEUANGAN – Laba Rugi, Neraca, Arus Kas, Neraca Saldo,
+     Buku Besar, Piutang & Hutang. Dihitung di aplikasi dari data jurnal.
+     ============================================================ -->
+<style>
+  .lap-tabs { display: flex; gap: 2px; background: #e9eeec; padding: 3px; border-radius: 10px; margin-bottom: 14px; overflow-x: auto; }
+  .lap-tabs button { border: 0; background: transparent; padding: 8px 14px; border-radius: 8px; font: inherit; font-weight: 600; color: var(--ink-2); cursor: pointer; white-space: nowrap; font-size: 13.5px; }
+  .lap-tabs button.on { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+  .lap-head { padding: 16px 18px 4px; }
+  .lap-head h2 { margin: 0; font-size: 18px; letter-spacing: -.3px; }
+  .lap-head small { color: var(--muted); }
+  table.rep { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.rep th { position: static; text-align: right; background: #fafbfb; }
+  table.rep th:first-child { text-align: left; }
+  table.rep td { padding: 7px 12px; border-bottom: 1px solid var(--line-2); text-align: right; white-space: nowrap; cursor: default; }
+  table.rep td:first-child { text-align: left; white-space: normal; }
+  table.rep tbody tr { cursor: default; }
+  table.rep tbody tr:hover td { background: transparent; }
+  table.rep tr.sec td { font-weight: 800; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); background: #fafbfb; padding-top: 12px; }
+  table.rep tr.sub td { font-weight: 700; color: var(--ink-2); }
+  table.rep tr.acc td:first-child { padding-left: 26px; }
+  table.rep tr.acc.link { cursor: pointer; }
+  table.rep tr.acc.link:hover td { background: var(--brand-softer); }
+  table.rep tr.acc .code { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: 11.5px; margin-right: 6px; }
+  table.rep tr.tot td { font-weight: 700; border-top: 1px solid var(--line); }
+  table.rep tr.grand td { font-weight: 800; font-size: 15px; background: var(--brand-softer); border-top: 2px solid var(--brand); }
+  table.rep tr.note td { color: var(--muted); font-size: 12px; }
+  .neg { color: var(--err); }
+  .zero { color: #c3cbc8; }
+  .lap-cek { margin: 12px 18px 18px; }
+  .lap-ctrl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .lap-ctrl input[type=date], .lap-ctrl select { padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--panel); }
+  .bucket { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding: 14px 18px 4px; }
+  .bucket div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .bucket small { display: block; color: var(--ink-2); font-weight: 600; font-size: 12px; }
+  .bucket b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .bucket .hot { border-color: #f3c3bd; background: var(--err-soft); }
+  @media (max-width: 640px) {
+    .bucket { grid-template-columns: 1fr 1fr; }
+    #lapBody { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table.rep { min-width: 100%; }
+    table.rep.wide { min-width: 620px; }
+    table.rep.wide td:first-child, table.rep.wide th:first-child { position: sticky !important; left: 0; background: var(--panel); z-index: 1; min-width: 150px; max-width: 170px; box-shadow: 1px 0 0 var(--line-2); }
+    table.rep.wide tr.grand td:first-child { background: var(--brand-softer); }
+    table.rep.wide tr.sec td:first-child { background: #fafbfb; }
+    table.rep thead { display: table-header-group !important; }
+    table.rep { display: table !important; width: 100%; }
+    table.rep tbody { display: table-row-group !important; }
+    table.rep tr { display: table-row !important; padding: 0 !important; }
+    table.rep td, table.rep th { display: table-cell !important; padding: 6px 8px; font-size: 12.5px; }
+    table.rep tr.acc td:first-child { padding-left: 14px; }
+  }
+  @media print {
+    .nav, .topbar, .lap-tabs, .toolbar, .fab, .toast, .scrim, .drawer, .txd { display: none !important; }
+    body, .app, main { background: #fff !important; display: block; }
+    .page { padding: 0 !important; }
+    .card { box-shadow: none !important; border: 0 !important; }
+    table.rep tr.acc.link:hover td { background: transparent; }
+    .lap-print-title { display: block !important; }
+  }
+  .lap-print-title { display: none; padding: 0 18px; font-weight: 800; font-size: 13px; color: var(--ink-2); }
+</style>
+
+<section class="page" id="page-laporan">
+  <div class="lap-tabs" id="lapTabs">
+    <button data-t="lr" class="on">Laba Rugi</button>
+    <button data-t="nr">Neraca</button>
+    <button data-t="ak">Arus Kas</button>
+    <button data-t="ph">Piutang &amp; Hutang</button>
+    <button data-t="bb">Buku Besar</button>
+    <button data-t="ns">Neraca Saldo</button>
+  </div>
+  <div class="card">
+    <div class="toolbar">
+      <div class="lap-ctrl" id="lapPeriodWrap">
+        <select id="lapPer">
+          <option value="bulan">Bulan ini</option>
+          <option value="lalu">Bulan lalu</option>
+          <option value="tahun" selected>Tahun ini</option>
+          <option value="semua">Semua</option>
+          <option value="custom">Pilih tanggal…</option>
+        </select>
+        <input type="date" id="lapFrom" style="display:none"><span id="lapSd" style="display:none">s/d</span><input type="date" id="lapTo" style="display:none">
+      </div>
+      <div class="lap-ctrl" id="lapExtra"></div>
+      <div style="margin-left:auto;display:flex;gap:6px">
+        <button class="btn" id="lapCsv" title="Unduh CSV (Excel)">⬇ CSV</button>
+        <button class="btn" id="lapPrint" title="Cetak / simpan PDF">⎙ Cetak</button>
+        <button class="btn" id="lapReload" title="Muat ulang data">↻</button>
+      </div>
+    </div>
+    <div class="lap-print-title" id="lapPrintTitle">NXTS Enterprise · Nexa Daya Trimindo · Tsan Teknik</div>
+    <div id="lapBody"><div class="loading"><span class="spin"></span>Memuat data laporan…</div></div>
+  </div>
+</section>
+
+<script>
+var LAP = { data: null, tab: 'lr', co: 'per', acc: '101002', csv: null, title: '' };
+
+var LAPUI = {
+  show: function () {
+    setTitle('Keuangan', 'Laporan');
+    $('topRight').innerHTML = '';
+    lapLoad(false);
+  }
+};
+
+function lapInit() {
+  document.querySelectorAll('#lapTabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      LAP.tab = b.dataset.t;
+      document.querySelectorAll('#lapTabs button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      lapRender();
+    });
+  });
+  $('lapPer').addEventListener('change', function () {
+    var c = $('lapPer').value === 'custom';
+    ['lapFrom', 'lapTo', 'lapSd'].forEach(function (id) { $(id).style.display = c ? '' : 'none'; });
+    if (c && LAP.data) { var p = lapPeriode(); $('lapFrom').value = p.from; $('lapTo').value = p.to; }
+    lapRender();
+  });
+  $('lapFrom').addEventListener('change', lapRender);
+  $('lapTo').addEventListener('change', lapRender);
+  $('lapReload').addEventListener('click', function () { lapLoad(true); });
+  $('lapPrint').addEventListener('click', function () { window.print(); });
+  $('lapCsv').addEventListener('click', lapUnduhCsv);
+}
+
+function lapLoad(force) {
+  if (LAP.data && !force) { lapRender(); return; }
+  $('lapBody').innerHTML = '<div class="loading"><span class="spin"></span>Memuat data laporan…</div>';
+  run('lapSumber').then(function (d) {
+    LAP.data = d;
+    LAP.A = {};
+    d.accounts.forEach(function (a) { LAP.A[a.code] = a; });
+    if (!LAP.A[LAP.acc] && d.accounts.length) LAP.acc = d.accounts[0].code;
+    lapRender();
+  }).catch(function (e) { $('lapBody').innerHTML = '<div class="empty">Gagal memuat: ' + esc(errMsg(e)) + '</div>'; });
+}
+
+/* ---------- util ---------- */
+function ymd(dt) { return dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2); }
+function lapPeriode() {
+  var d = LAP.data, now = new Date(d.today + 'T00:00:00'), v = $('lapPer').value, y = now.getFullYear(), m = now.getMonth();
+  if (v === 'bulan') return { from: ymd(new Date(y, m, 1)), to: d.today };
+  if (v === 'lalu') return { from: ymd(new Date(y, m - 1, 1)), to: ymd(new Date(y, m, 0)) };
+  if (v === 'tahun') return { from: y + '-01-01', to: d.today };
+  if (v === 'custom') return { from: $('lapFrom').value || d.minDate || d.today, to: $('lapTo').value || d.today };
+  return { from: d.minDate || '2000-01-01', to: d.today };
+}
+function tglPanjang(s) {
+  if (!s) return '—';
+  var p = s.split('-'), b = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  return +p[2] + ' ' + b[+p[1] - 1] + ' ' + p[0];
+}
+/** angka laporan: 0 → —, negatif dalam kurung */
+function fm(n) {
+  n = Math.round(n || 0);
+  if (!n) return '<span class="zero">—</span>';
+  var s = Math.abs(n).toLocaleString('id-ID');
+  return n < 0 ? '<span class="neg">(' + s + ')</span>' : s;
+}
+function sgn(code) { var a = LAP.A[code]; return a && a.normal === 'KREDIT' ? -1 : 1; }
+function namaAkun(code) { var a = LAP.A[code]; return a ? a.name : code; }
+function akunHtml(code) { return '<span class="code">' + esc(code) + '</span>' + esc(namaAkun(code)); }
+/** saldo debit-positif per akun dari baris yang lolos filter */
+function agregat(filter, bucket) {
+  var out = {};
+  LAP.data.rows.forEach(function (r) {
+    if (!filter(r)) return;
+    var b = bucket ? bucket(r) : '_';
+    [[r.db, r.a], [r.cr, -r.a]].forEach(function (x) {
+      if (!x[0]) return;
+      var o = out[x[0]] = out[x[0]] || {};
+      o[b] = (o[b] || 0) + x[1];
+    });
+  });
+  return out;
+}
+function urutGrup(list) {
+  var order = [], map = {};
+  list.forEach(function (a) { var g = a.group || 'Lainnya'; if (!map[g]) { map[g] = []; order.push(g); } map[g].push(a); });
+  return order.map(function (g) { return { name: g, accs: map[g] }; });
+}
+function lapHead(judul, sub) {
+  LAP.title = judul + ' – ' + sub;
+  return '<div class="lap-head"><h2>' + esc(judul) + '</h2><small>' + esc(sub) + '</small></div>';
+}
+
+/* ---------- render ---------- */
+function lapRender() {
+  if (!LAP.data) return;
+  var t = LAP.tab;
+  $('lapPeriodWrap').style.display = (t === 'ph') ? 'none' : '';
+  var per = $('lapPer');
+  per.options[0].text = (t === 'nr' || t === 'ns') ? 'Per hari ini' : 'Bulan ini';
+  $('lapExtra').innerHTML = '';
+  var p = lapPeriode();
+  if (t === 'lr') lapLabaRugi(p);
+  if (t === 'nr') lapNeraca(p);
+  if (t === 'ak') lapArusKas(p);
+  if (t === 'ns') lapNeracaSaldo(p);
+  if (t === 'bb') lapBukuBesar(p);
+  if (t === 'ph') lapPiutang();
+  $('lapBody').querySelectorAll('tr[data-acc]').forEach(function (tr) {
+    tr.addEventListener('click', function () {
+      LAP.acc = tr.dataset.acc; LAP.tab = 'bb';
+      document.querySelectorAll('#lapTabs button').forEach(function (x) { x.classList.toggle('on', x.dataset.t === 'bb'); });
+      lapRender();
+    });
+  });
+}
+
+/* ===== LABA RUGI ===== */
+function lapLabaRugi(p) {
+  $('lapExtra').innerHTML = '<select id="lapCo"><option value="per">Per perusahaan</option><option value="gab">Gabungan</option></select>';
+  $('lapCo').value = LAP.co;
+  $('lapCo').addEventListener('change', function () { LAP.co = this.value; lapRender(); });
+  var per = LAP.co === 'per';
+  var cols = per ? [['NX', 'NX'], ['TS', 'TS'], ['', 'Bersama'], ['*', 'Total']] : [['*', 'Total']];
+  var ag = agregat(function (r) { return r.d >= p.from && r.d <= p.to; }, function (r) { return r.co || ''; });
+  var val = function (code, c) {
+    var o = ag[code] || {};
+    var v = c === '*' ? Object.keys(o).reduce(function (s, k) { return s + o[k]; }, 0) : (o[c] || 0);
+    return v * sgn(code);
+  };
+  var accs = LAP.data.accounts.filter(function (a) { return a.lr; });
+  var groups = urutGrup(accs);
+  var csv = [['Akun'].concat(cols.map(function (c) { return c[1]; }))];
+  var html = '<table class="rep' + (per ? ' wide' : '') + '"><thead><tr><th>Akun</th>' + cols.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>';
+  var tot = { inc: {}, hpp: {}, exp: {} };
+  var tambah = function (o, c, v) { o[c] = (o[c] || 0) + v; };
+  var baris = function (cls, label, vals, attr) {
+    html += '<tr class="' + cls + '"' + (attr || '') + '><td>' + label + '</td>' + cols.map(function (c) { return '<td>' + fm(vals[c[0]]) + '</td>'; }).join('') + '</tr>';
+    csv.push([label.replace(/<[^>]+>/g, '')].concat(cols.map(function (c) { return Math.round(vals[c[0]] || 0); })));
+  };
+  var labaKotorDone = false;
+  groups.forEach(function (g) {
+    var income = g.accs.filter(function (a) { return a.normal === 'KREDIT'; }).length > g.accs.length / 2;
+    var hpp = /pokok/i.test(g.name);
+    html += '<tr class="sec"><td colspan="' + (cols.length + 1) + '">' + esc(g.name) + '</td></tr>';
+    csv.push([g.name.toUpperCase()]);
+    var sub = {};
+    g.accs.forEach(function (a) {
+      var vals = {};
+      cols.forEach(function (c) { vals[c[0]] = val(a.code, c[0]); tambah(sub, c[0], vals[c[0]]); });
+      baris('acc link', akunHtml(a.code), vals, ' data-acc="' + a.code + '"');
+    });
+    baris('tot', 'Total ' + esc(g.name), sub);
+    cols.forEach(function (c) { tambah(income ? tot.inc : hpp ? tot.hpp : tot.exp, c[0], sub[c[0]] || 0); });
+    if (hpp && !labaKotorDone) {
+      var lk = {}; cols.forEach(function (c) { lk[c[0]] = (tot.inc[c[0]] || 0) - (tot.hpp[c[0]] || 0); });
+      baris('grand', 'LABA KOTOR', lk);
+      labaKotorDone = true;
+    }
+  });
+  var lb = {};
+  cols.forEach(function (c) { lb[c[0]] = (tot.inc[c[0]] || 0) - (tot.hpp[c[0]] || 0) - (tot.exp[c[0]] || 0); });
+  baris('grand', 'LABA BERSIH', lb);
+  html += '<tr class="note"><td>Margin laba kotor</td>' + cols.map(function (c) {
+    var inc = tot.inc[c[0]] || 0; return '<td>' + (inc ? Math.round(((inc - (tot.hpp[c[0]] || 0)) / inc) * 1000) / 10 + '%' : '—') + '</td>';
+  }).join('') + '</tr></tbody></table>';
+  LAP.csv = csv;
+  $('lapBody').innerHTML = lapHead('Laba Rugi', 'Periode ' + tglPanjang(p.from) + ' – ' + tglPanjang(p.to)) + html +
+    (per ? '<div class="note lap-cek">Pendapatan, HPP dan ongkir kirim dipisah per perusahaan berdasarkan nomor dokumen. Pembelian ongkir supplier, biaya operasional, administrasi dan biaya lain yang tidak terkait satu dokumen penjualan masuk kolom <b>Bersama</b>. Klik nama akun untuk melihat rinciannya.</div>' : '');
+}
+
+/* ===== NERACA ===== */
+function saldoSampai(to) {
+  var ag = agregat(function (r) { return r.d <= to; });
+  var out = {};
+  LAP.data.accounts.forEach(function (a) { out[a.code] = (a.open || 0) + ((ag[a.code] || {})._ || 0); });
+  return out;
+}
+function lapNeraca(p) {
+  var asof = p.to, bal = saldoSampai(asof);
+  var accs = LAP.data.accounts.filter(function (a) { return !a.lr; });
+  var groups = urutGrup(accs);
+  var csv = [['Akun', 'Jumlah']], html = '<table class="rep"><thead><tr><th>Akun</th><th>Jumlah</th><th>Total</th></tr></thead><tbody>';
+  var line = function (cls, label, v, total, attr) {
+    html += '<tr class="' + cls + '"' + (attr || '') + '><td>' + label + '</td><td>' + (v === null ? '' : fm(v)) + '</td><td>' + (total === null || total === undefined ? '' : fm(total)) + '</td></tr>';
+    csv.push([label.replace(/<[^>]+>/g, ''), v === null ? '' : Math.round(v || 0), total === null || total === undefined ? '' : Math.round(total)]);
+  };
+  var aset = 0, pasiva = 0;
+  // laba sampai akhir tahun lalu = laba ditahan; sisanya = laba tahun berjalan
+  var thn = asof.slice(0, 4), balLalu = saldoSampai((+thn - 1) + '-12-31');
+  var lrAcc = LAP.data.accounts.filter(function (a) { return a.lr; });
+  var labaTotal = lrAcc.reduce(function (s, a) { return s - (bal[a.code] || 0); }, 0);
+  var labaDitahan = lrAcc.reduce(function (s, a) { return s - (balLalu[a.code] || 0); }, 0);
+  var labaBerjalan = labaTotal - labaDitahan;
+  groups.forEach(function (g) {
+    var debitN = g.accs.filter(function (a) { return a.normal === 'DEBIT'; }).length >= g.accs.length / 2;
+    html += '<tr class="sec"><td colspan="3">' + esc(g.name) + '</td></tr>'; csv.push([g.name.toUpperCase()]);
+    var subs = {}, order = [];
+    g.accs.forEach(function (a) { var s = a.sub || ''; if (!subs[s]) { subs[s] = []; order.push(s); } subs[s].push(a); });
+    var gtot = 0;
+    order.forEach(function (s) {
+      if (order.length > 1 && s) line('sub', esc(s), null, null);
+      subs[s].forEach(function (a) {
+        var v = (bal[a.code] || 0) * (debitN ? 1 : -1);
+        gtot += v;
+        line('acc link', akunHtml(a.code), v, null, ' data-acc="' + a.code + '"');
+      });
+    });
+    if (!debitN && /modal/i.test(g.name)) {
+      if (Math.round(labaDitahan)) line('acc', '<span class="code">—</span>Laba ditahan (s/d 31 Des ' + (+thn - 1) + ')', labaDitahan, null);
+      line('acc', '<span class="code">—</span>Laba (rugi) tahun ' + thn, labaBerjalan, null);
+      gtot += labaTotal;
+    }
+    line('tot', 'Total ' + esc(g.name), null, gtot);
+    if (debitN) aset += gtot; else pasiva += gtot;
+  });
+  var adaModal = groups.some(function (g) { return /modal/i.test(g.name); });
+  if (!adaModal) { line('acc', 'Laba ditahan + laba tahun berjalan', labaTotal, null); pasiva += labaTotal; }
+  line('grand', 'TOTAL ASET', null, aset);
+  line('grand', 'TOTAL KEWAJIBAN &amp; MODAL', null, pasiva);
+  html += '</tbody></table>';
+  var selisih = Math.round(aset - pasiva);
+  var open = LAP.data.accounts.reduce(function (s, a) { return s + (a.open || 0); }, 0);
+  var cek = selisih === 0 ? '<div class="alert ok">✓ Neraca seimbang.</div>'
+    : '<div class="alert warn"><b>Neraca belum seimbang: selisih ' + rp(selisih) + '.</b>' +
+      (Math.round(open) ? ' Saldo awal di tab CoA tidak seimbang (total debit − kredit = ' + rp(open) + '). Periksa kolom OPENING DEBIT / OPENING CREDIT.' : ' Periksa jurnal yang akun debit/kreditnya kosong.') + '</div>';
+  var sv = LAP.data.stockValue, inv = bal['103001'];
+  var stok = (typeof sv === 'number' && inv !== undefined) ? '<div class="alert ' + (Math.abs(inv - sv) < 1000 ? 'ok' : 'warn') + '" style="margin-top:8px"><b>Persediaan di jurnal ' + rp(inv) + ' · nilai stok di sistem ' + rp(sv) + '</b>' +
+    (Math.abs(inv - sv) < 1000 ? ' — cocok.' : ' — selisih ' + rp(inv - sv) + '. Biasanya karena HPP lama dicatat dengan harga beli tertentu (bukan rata-rata). Bisa dirapikan dengan satu jurnal penyesuaian: Debit HPP / Kredit Persediaan sebesar selisihnya (jika jurnal lebih besar).') + '</div>' : '';
+  LAP.csv = csv;
+  $('lapBody').innerHTML = lapHead('Neraca', 'Per ' + tglPanjang(asof)) + html + '<div class="lap-cek">' + cek + stok + '</div>';
+}
+
+/* ===== ARUS KAS (metode langsung) ===== */
+function lapArusKas(p) {
+  var kas = {}; LAP.data.accounts.forEach(function (a) { if (a.bank) kas[a.code] = true; });
+  var awal = 0, akhir = 0;
+  var balA = saldoSampai(ymd(new Date(new Date(p.from + 'T00:00:00').getTime() - 86400000))), balZ = saldoSampai(p.to);
+  Object.keys(kas).forEach(function (k) { awal += balA[k] || 0; akhir += balZ[k] || 0; });
+  var kat = function (code) {
+    var a = LAP.A[code] || {};
+    if (/modal/i.test(a.group) || /prive/i.test(a.name)) return 'Pendanaan';
+    if (/pinjam|hutang lain/i.test(a.name)) return 'Pendanaan';
+    if (/aset tetap|properti|kendaraan|peralatan/i.test(a.sub + ' ' + a.name)) return 'Investasi';
+    return 'Operasi';
+  };
+  var data = { Operasi: {}, Investasi: {}, Pendanaan: {} }, transfer = 0;
+  LAP.data.rows.forEach(function (r) {
+    if (r.d < p.from || r.d > p.to) return;
+    var dk = kas[r.db], ck = kas[r.cr];
+    if (dk && ck) { transfer += r.a; return; }
+    if (!dk && !ck) return;
+    var lawan = dk ? r.cr : r.db, v = dk ? r.a : -r.a;
+    var o = data[kat(lawan)];
+    var x = o[lawan] = o[lawan] || { masuk: 0, keluar: 0 };
+    if (v > 0) x.masuk += v; else x.keluar += v;
+  });
+  var csv = [['Keterangan', 'Jumlah']], html = '<table class="rep"><thead><tr><th>Keterangan</th><th>Jumlah</th><th>Total</th></tr></thead><tbody>';
+  var line = function (cls, label, v, total) {
+    html += '<tr class="' + cls + '"><td>' + label + '</td><td>' + (v === null ? '' : fm(v)) + '</td><td>' + (total === null || total === undefined ? '' : fm(total)) + '</td></tr>';
+    csv.push([label.replace(/<[^>]+>/g, ''), v === null ? '' : Math.round(v), total === null || total === undefined ? '' : Math.round(total)]);
+  };
+  line('tot', 'Saldo kas & bank awal', null, awal);
+  var net = 0;
+  ['Operasi', 'Investasi', 'Pendanaan'].forEach(function (k) {
+    html += '<tr class="sec"><td colspan="3">Aktivitas ' + k + '</td></tr>'; csv.push(['AKTIVITAS ' + k.toUpperCase()]);
+    var o = data[k], sum = 0, keys = Object.keys(o);
+    if (!keys.length) line('note', 'Tidak ada transaksi', null, null);
+    keys.forEach(function (c) {
+      if (o[c].masuk) { line('acc', 'Diterima · ' + akunHtml(c), o[c].masuk, null); sum += o[c].masuk; }
+      if (o[c].keluar) { line('acc', 'Dibayar · ' + akunHtml(c), o[c].keluar, null); sum += o[c].keluar; }
+    });
+    line('tot', 'Kas bersih dari aktivitas ' + k.toLowerCase(), null, sum);
+    net += sum;
+  });
+  line('grand', 'KENAIKAN / (PENURUNAN) KAS', null, net);
+  line('grand', 'SALDO KAS & BANK AKHIR', null, akhir);
+  html += '</tbody></table>';
+  var rinci = Object.keys(kas).map(function (k) { return '<b>' + esc(namaAkun(k)) + '</b> ' + rp(balZ[k] || 0); }).join(' · ');
+  var cocok = Math.abs(awal + net - akhir) < 1;
+  LAP.csv = csv;
+  $('lapBody').innerHTML = lapHead('Arus Kas', 'Periode ' + tglPanjang(p.from) + ' – ' + tglPanjang(p.to)) + html +
+    '<div class="lap-cek"><div class="alert ' + (cocok ? 'ok' : 'warn') + '">' + (cocok ? '✓ Saldo awal + arus kas = saldo akhir.' : 'Arus kas tidak cocok dengan saldo akhir, periksa jurnal yang akunnya kosong.') + ' Saldo akhir: ' + rinci + '</div>' +
+    (transfer ? '<div class="note" style="margin-top:8px">Pemindahan antar kas/bank pada periode ini ' + rp(transfer) + ' (tidak mengubah total kas).</div>' : '') + '</div>';
+}
+
+/* ===== NERACA SALDO ===== */
+function lapNeracaSaldo(p) {
+  var bal = saldoSampai(p.to), td = 0, tk = 0;
+  var csv = [['Kode', 'Akun', 'Debit', 'Kredit']];
+  var html = '<table class="rep"><thead><tr><th>Akun</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>';
+  urutGrup(LAP.data.accounts).forEach(function (g) {
+    html += '<tr class="sec"><td colspan="3">' + esc(g.name) + '</td></tr>';
+    g.accs.forEach(function (a) {
+      var v = bal[a.code] || 0, d = v > 0 ? v : 0, k = v < 0 ? -v : 0;
+      td += d; tk += k;
+      html += '<tr class="acc link" data-acc="' + a.code + '"><td>' + akunHtml(a.code) + '</td><td>' + fm(d) + '</td><td>' + fm(k) + '</td></tr>';
+      csv.push([a.code, a.name, Math.round(d), Math.round(k)]);
+    });
+  });
+  html += '<tr class="grand"><td>TOTAL</td><td>' + fm(td) + '</td><td>' + fm(tk) + '</td></tr></tbody></table>';
+  csv.push(['', 'TOTAL', Math.round(td), Math.round(tk)]);
+  LAP.csv = csv;
+  var ok = Math.abs(td - tk) < 1;
+  $('lapBody').innerHTML = lapHead('Neraca Saldo', 'Per ' + tglPanjang(p.to)) + html +
+    '<div class="lap-cek"><div class="alert ' + (ok ? 'ok' : 'warn') + '">' + (ok ? '✓ Total debit = total kredit.' : 'Total debit dan kredit berbeda ' + rp(td - tk) + '. Periksa saldo awal di tab CoA.') + '</div></div>';
+}
+
+/* ===== BUKU BESAR ===== */
+function lapBukuBesar(p) {
+  $('lapExtra').innerHTML = '<select id="lapAcc">' + LAP.data.accounts.map(function (a) { return '<option value="' + a.code + '"' + (a.code === LAP.acc ? ' selected' : '') + '>' + esc(a.code + ' · ' + a.name) + '</option>'; }).join('') + '</select>';
+  $('lapAcc').addEventListener('change', function () { LAP.acc = this.value; lapRender(); });
+  var code = LAP.acc, s = sgn(code), a = LAP.A[code] || {};
+  var awal = (a.open || 0);
+  var rows = [];
+  LAP.data.rows.forEach(function (r) {
+    if (r.db !== code && r.cr !== code) return;
+    if (r.d < p.from) { awal += r.db === code ? r.a : -r.a; return; }
+    if (r.d > p.to) return;
+    rows.push(r);
+  });
+  rows.sort(function (x, y) { return x.d < y.d ? -1 : x.d > y.d ? 1 : 0; });
+  var saldo = awal * s, td = 0, tk = 0;
+  var csv = [['Tanggal', 'No', 'Transaksi', 'Dokumen', 'Akun lawan', 'Debit', 'Kredit', 'Saldo']];
+  var html = '<table class="rep wide"><thead><tr><th>Tanggal / transaksi</th><th>Debit</th><th>Kredit</th><th>Saldo</th></tr></thead><tbody>' +
+    '<tr class="tot"><td>Saldo awal</td><td></td><td></td><td>' + fm(saldo) + '</td></tr>';
+  rows.forEach(function (r) {
+    var d = r.db === code ? r.a : 0, k = r.cr === code ? r.a : 0;
+    td += d; tk += k; saldo += (d - k) * s;
+    var lawan = r.db === code ? r.cr : r.db;
+    html += '<tr class="acc"><td>' + tglID(r.d) + ' · <b>' + esc(r.t) + '</b><span class="sub" style="display:block;color:var(--muted);font-size:12px">' + esc(r.no) + ' · ' + esc(r.doc) + ' · lawan: ' + esc(namaAkun(lawan)) + (r.rem ? ' · ' + esc(r.rem) : '') + '</span></td>' +
+      '<td>' + fm(d) + '</td><td>' + fm(k) + '</td><td>' + fm(saldo) + '</td></tr>';
+    csv.push([r.d, r.no, r.t, r.doc, namaAkun(lawan), Math.round(d), Math.round(k), Math.round(saldo)]);
+  });
+  if (!rows.length) html += '<tr class="note"><td colspan="4">Tidak ada transaksi pada periode ini.</td></tr>';
+  html += '<tr class="grand"><td>Saldo akhir</td><td>' + fm(td) + '</td><td>' + fm(tk) + '</td><td>' + fm(saldo) + '</td></tr></tbody></table>';
+  LAP.csv = csv;
+  $('lapBody').innerHTML = lapHead('Buku Besar · ' + code + ' ' + (a.name || ''), 'Periode ' + tglPanjang(p.from) + ' – ' + tglPanjang(p.to) + ' · saldo normal ' + (a.normal || '').toLowerCase()) + html;
+}
+
+/* ===== PIUTANG & HUTANG ===== */
+function lapPiutang() {
+  $('lapExtra').innerHTML = '<select id="lapCoP"><option value="">NX &amp; TS</option><option value="NX">NX saja</option><option value="TS">TS saja</option></select>';
+  $('lapCoP').value = LAP.coP || '';
+  $('lapCoP').addEventListener('change', function () { LAP.coP = this.value; lapRender(); });
+  var today = new Date(LAP.data.today + 'T00:00:00');
+  var B = ['Belum jatuh tempo', '1–30 hari', '31–60 hari', '61–90 hari', '> 90 hari'];
+  var bk = function (due) {
+    if (!due) return 0;
+    var n = Math.round((today - new Date(due + 'T00:00:00')) / 86400000);
+    return n <= 0 ? 0 : n <= 30 ? 1 : n <= 60 ? 2 : n <= 90 ? 3 : 4;
+  };
+  var inv = LAP.data.invoices.filter(function (i) { return !LAP.coP || i.company === LAP.coP; });
+  var tot = [0, 0, 0, 0, 0], per = {}, order = [];
+  inv.forEach(function (i) {
+    var b = bk(i.due); i.b = b; tot[b] += i.sisa;
+    if (!per[i.customer]) { per[i.customer] = [0, 0, 0, 0, 0]; order.push(i.customer); }
+    per[i.customer][b] += i.sisa;
+  });
+  var total = tot.reduce(function (s, x) { return s + x; }, 0);
+  var csv = [['Customer'].concat(B).concat(['Total'])];
+  var html = lapHead('Umur Piutang', 'Per ' + tglPanjang(LAP.data.today) + ' · total ' + rp(total)) +
+    '<div class="bucket">' + B.map(function (b, i) { return '<div class="' + (i >= 2 && tot[i] ? 'hot' : '') + '"><small>' + b + '</small><b>' + rp(tot[i]) + '</b></div>'; }).join('') + '</div>' +
+    '<table class="rep wide"><thead><tr><th>Customer</th>' + B.map(function (b) { return '<th>' + b + '</th>'; }).join('') + '<th>Total</th></tr></thead><tbody>';
+  order.forEach(function (c) {
+    var r = per[c], t = r.reduce(function (s, x) { return s + x; }, 0);
+    html += '<tr class="acc"><td>' + esc(c) + '</td>' + r.map(fm).map(function (x) { return '<td>' + x + '</td>'; }).join('') + '<td><b>' + fm(t) + '</b></td></tr>';
+    csv.push([c].concat(r.map(Math.round)).concat([Math.round(t)]));
+  });
+  if (!order.length) html += '<tr class="note"><td colspan="7">Tidak ada piutang. 👍</td></tr>';
+  html += '<tr class="grand"><td>Total</td>' + tot.map(function (x) { return '<td>' + fm(x) + '</td>'; }).join('') + '<td>' + fm(total) + '</td></tr></tbody></table>';
+  // rincian invoice
+  html += '<div class="lap-head"><h2 style="font-size:15px">Rincian invoice belum lunas</h2></div><table class="rep wide"><thead><tr><th>Invoice</th><th>Jatuh tempo</th><th>Sisa tagihan</th></tr></thead><tbody>' +
+    inv.sort(function (a, b) { return a.due < b.due ? -1 : 1; }).map(function (i) {
+      return '<tr class="acc link" ' + (i.sa ? 'data-sa' : 'data-inv') + '="' + esc(i.no) + '"><td>' + coTag(i.company) + '<b>' + esc(i.no) + '</b><span style="display:block;color:var(--muted);font-size:12px">' + esc(i.customer) + (i.sent ? '' : ' · <b>dokumen belum dikirim</b>') + (i.dp ? ' · DP ' + rp(i.dp) + ' diterima' : '') + '</span></td>' +
+        '<td>' + tglID(i.due) + '<span style="display:block;font-size:12px" class="' + (i.b >= 2 ? 'neg' : '') + '">' + B[i.b] + '</span></td><td>' + fm(i.sisa) + '</td></tr>';
+    }).join('') + '</tbody></table>';
+  // hutang supplier
+  var pay = LAP.data.payables, th = pay.reduce(function (s, x) { return s + x.sisaBarang + x.sisaOngkir; }, 0);
+  html += '<div class="lap-head" style="margin-top:10px"><h2 style="font-size:15px">Hutang ke supplier · ' + rp(th) + '</h2><small>PO supplier dari aplikasi yang belum lunas (barang & ongkir)</small></div>' +
+    '<table class="rep wide"><thead><tr><th>PO supplier</th><th>Nilai barang</th><th>Dibayar</th><th>Sisa</th></tr></thead><tbody>' +
+    (pay.length ? pay.map(function (x) {
+      return '<tr class="acc link" ' + (x.sa ? 'data-sa' : 'data-po') + '="' + esc(x.po) + '"><td><b>' + esc(x.po) + '</b><span style="display:block;color:var(--muted);font-size:12px">' + esc(x.supplier) + ' · ' + tglID(x.date) +
+        (x.sisaOngkir ? ' · ongkir ' + esc(x.ekspedisi) + ' ' + rp(x.sisaOngkir) : '') + '</span></td><td>' + fm(x.nilai) + '</td><td>' + fm(x.dibayar) + '</td><td><b>' + fm(x.sisaBarang + x.sisaOngkir) + '</b></td></tr>';
+    }).join('') : '<tr class="note"><td colspan="4">Tidak ada hutang supplier dari PO aplikasi.</td></tr>') + '</tbody></table>';
+  csv.push([]); csv.push(['PO supplier', 'Supplier', 'Nilai barang', 'Dibayar', 'Sisa barang', 'Sisa ongkir']);
+  pay.forEach(function (x) { csv.push([x.po, x.supplier, Math.round(x.nilai), Math.round(x.dibayar), Math.round(x.sisaBarang), Math.round(x.sisaOngkir)]); });
+  LAP.csv = csv;
+  $('lapBody').innerHTML = html + saSection();
+  $('lapBody').querySelectorAll('tr[data-sa]').forEach(function (tr) { tr.addEventListener('click', function () { saView(tr.dataset.sa); }); });
+  if ($('saAdd')) $('saAdd').addEventListener('click', function () { saForm(null); });
+  $('lapBody').querySelectorAll('tr[data-inv]').forEach(function (tr) { tr.addEventListener('click', function () { go('tx', 'inv'); txOpen('inv', tr.dataset.inv); }); });
+  $('lapBody').querySelectorAll('tr[data-po]').forEach(function (tr) { tr.addEventListener('click', function () { go('tx', 'posup'); txOpen('posup', tr.dataset.po); }); });
+}
+
+/* ===== SALDO AWAL (hutang / piutang bawaan tahun lalu) ===== */
+function saData() { return LAP.data.saldoAwal || { ready: false, docs: [] }; }
+function saSection() {
+  var S = saData();
+  if (!S.ready) return '';
+  var docs = S.docs;
+  // cek: jumlah dokumen per akun vs saldo awal di CoA
+  var per = {};
+  docs.forEach(function (d) { per[d.acc] = (per[d.acc] || 0) + d.amount; });
+  var cek = Object.keys(per).map(function (k) {
+    var a = S.accounts.filter(function (x) { return x.code === k; })[0];
+    if (!a) return '';
+    var open = Math.abs(a.open || 0);
+    return Math.abs(open - per[k]) > 1 ? '<div class="alert warn" style="margin-top:8px"><b>' + esc(a.label) + ':</b> total dokumen saldo awal ' + rp(per[k]) + ', saldo awal di CoA ' + rp(open) + ' (beda ' + rp(per[k] - open) + ').</div>' : '';
+  }).join('');
+  var h = '<div class="lap-head" style="margin-top:10px;display:flex;align-items:flex-end;gap:10px"><div style="flex:1"><h2 style="font-size:15px">Saldo awal dari tahun lalu</h2>' +
+    '<small>Hutang / piutang per tutup buku yang tidak punya dokumen lengkap di aplikasi. Klik untuk mencatat pelunasan.</small></div>' +
+    '<button class="btn" id="saAdd">＋ Tambah</button></div>' +
+    '<table class="rep wide"><thead><tr><th>Dokumen</th><th>Nilai</th><th>Sudah dibayar</th><th>Sisa</th></tr></thead><tbody>' +
+    (docs.length ? docs.map(function (d) {
+      return '<tr class="acc link" data-sa="' + esc(d.no) + '"><td>' + (d.company ? coTag(d.company) : '') + '<b>' + esc(d.no) + '</b> <span class="chip">' + d.type + '</span>' +
+        '<span style="display:block;color:var(--muted);font-size:12px">' + esc(d.party) + ' · ' + esc(d.accLabel) + (d.due ? ' · jatuh tempo ' + tglID(d.due) : '') + '</span></td>' +
+        '<td>' + fm(d.amount) + '</td><td>' + fm(d.paid) + '</td><td><b>' + fm(d.sisa) + '</b></td></tr>';
+    }).join('') : '<tr class="note"><td colspan="4">Belum ada saldo awal.</td></tr>') + '</tbody></table>';
+  return h + '<div class="lap-cek">' + cek + '</div>';
+}
+function saDoc(no) { return saData().docs.filter(function (d) { return d.no === no; })[0]; }
+function saReload(msg) { toast('✓ ' + msg); txClose(); LAP.data = null; lapLoad(true); }
+
+function saView(no) {
+  var d = saDoc(no), S = saData();
+  if (!d) return;
+  txDrawer(d.no, (d.type === 'Hutang' ? 'Hutang ke ' : 'Piutang dari ') + d.party);
+  var pays = d.pays.length ? '<table class="rep"><thead><tr><th>Tanggal</th><th>Akun</th><th>Jumlah</th><th></th></tr></thead><tbody>' + d.pays.map(function (p) {
+    return '<tr><td>' + tglID(p.date) + (p.note ? '<span style="display:block;color:var(--muted);font-size:12px">' + esc(p.note) + '</span>' : '') + '</td><td style="text-align:left">' + esc(p.acc) + '</td><td>' + fm(p.amount) + '</td>' +
+      '<td><button class="btn sm" data-del="' + esc(p.no) + '" title="Hapus">✕</button></td></tr>';
+  }).join('') + '</tbody></table>' : '<div class="note">Belum ada pelunasan.</div>';
+  $('txdBody').innerHTML =
+    '<div class="kv"><div><small>Tanggal</small><b>' + tglID(d.date) + '</b></div><div><small>Jatuh tempo</small><b>' + (d.due ? tglID(d.due) : '—') + '</b></div>' +
+    '<div><small>Akun</small><b>' + esc(d.accLabel) + '</b></div><div><small>Nilai</small><b>' + rp(d.amount) + '</b></div>' +
+    '<div><small>Sudah dibayar</small><b>' + rp(d.paid) + '</b></div><div><small>Sisa</small><b>' + rp(d.sisa) + '</b></div>' +
+    (d.note ? '<div style="grid-column:1/-1"><small>Catatan</small><span class="sub">' + esc(d.note) + '</span></div>' : '') + '</div>' +
+    '<h4 style="margin:16px 0 6px">Pelunasan</h4>' + pays +
+    (d.sisa > 0.5 ? '<h4 style="margin:16px 0 6px">Catat ' + (d.type === 'Hutang' ? 'pembayaran' : 'penerimaan') + '</h4><div class="hgrid">' +
+      fld('Tanggal', '<input type="date" id="sapDate" value="' + esc(S.today) + '">', '', true) +
+      fld(d.type === 'Hutang' ? 'Dibayar dari' : 'Diterima di', selectHtml('sapAcc', S.banks.map(function (b) { return { v: b.code, l: b.label }; }), '101002'), '', true) +
+      fld('Jumlah (Rp)', '<input id="sapAmt" inputmode="decimal" value="' + Math.round(d.sisa) + '">', '', true) +
+      fld('Catatan', '<input id="sapNote">') + '</div>' : '') +
+    '<div class="note">Jurnal otomatis: ' + (d.type === 'Hutang' ? 'Debit ' + esc(d.accLabel) + ' / Kredit Kas-Bank.' : 'Debit Kas-Bank / Kredit ' + esc(d.accLabel) + '.') + '</div>';
+  $('txdBody').querySelectorAll('[data-del]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      busy(b, true, '');
+      run('saPayDelete', b.dataset.del).then(function (x) { busy(b, false); if (!x.ok) return txErrors(x.errors); saReload(x.message); });
+    });
+  });
+  var foot = [{ label: 'Tutup', click: txClose }, { label: 'Ubah', click: function () { saForm(d); } }];
+  if (!d.pays.length) foot.push({ label: 'Hapus', click: function () {
+    var b = this; busy(b, true, 'Menghapus');
+    run('saDelete', d.no).then(function (x) { busy(b, false); if (!x.ok) return txErrors(x.errors); saReload(x.message); });
+  } });
+  foot.push('grow');
+  if (d.sisa > 0.5) foot.push({ label: 'Simpan pelunasan', primary: true, click: function () {
+    var b = this; busy(b, true, 'Menyimpan');
+    run('saPaySave', { doc: d.no, date: $('sapDate').value, acc: $('sapAcc').value, amount: $('sapAmt').value, note: $('sapNote').value })
+      .then(function (x) { busy(b, false); if (!x.ok) return txErrors(x.errors); saReload(x.message); })
+      .catch(function (e) { busy(b, false); txAlert('err', esc(errMsg(e))); });
+  } });
+  txFoot(foot);
+}
+
+function saForm(d) {
+  var S = saData();
+  txDrawer(d ? 'Ubah saldo awal' : 'Tambah saldo awal', 'Hutang / piutang dari tahun lalu yang belum lunas');
+  var accs = S.accounts.map(function (a) { return { v: a.code, l: a.label }; });
+  $('txdBody').innerHTML = '<div class="hgrid">' +
+    fld('Jenis', selectHtml('saType', [{ v: 'Hutang', l: 'Hutang (kita harus bayar)' }, { v: 'Piutang', l: 'Piutang (kita akan terima)' }], d ? d.type : 'Hutang'), '', true) +
+    fld('Perusahaan', selectHtml('saCo', [{ v: '', l: 'Bersama' }, { v: 'NX', l: 'NX' }, { v: 'TS', l: 'TS' }], d ? d.company : ''), '') +
+    fld('No. dokumen', '<input id="saNo" value="' + esc(d ? d.no : '') + '" placeholder="mis. no. PO / invoice supplier">', '', true) +
+    fld('Supplier / customer / pihak', '<input id="saParty" value="' + esc(d ? d.party : '') + '">', '', true) +
+    fld('Tanggal dokumen', '<input type="date" id="saDate" value="' + esc(d ? d.date : S.today) + '">', '', true) +
+    fld('Jatuh tempo', '<input type="date" id="saDue" value="' + esc(d ? d.due : '') + '">') +
+    fld('Akun', selectHtml('saAcc', accs, d ? d.acc : '201001'), '', true) +
+    fld('Nilai (Rp)', '<input id="saAmt" inputmode="decimal" value="' + (d ? Math.round(d.amount) : '') + '">', '', true) +
+    fld('Catatan', '<input id="saNote" value="' + esc(d ? d.note : '') + '">', 'full') + '</div>' +
+    '<div class="note">Nilainya tidak dijurnal lagi karena sudah termasuk saldo awal akun di CoA. Kalau satu baris dipecah menjadi beberapa, pastikan totalnya tetap sama.</div>';
+  $('saType').addEventListener('change', function () {
+    if (!d) $('saAcc').value = this.value === 'Hutang' ? '201001' : (accs.some(function (a) { return a.v === '102002'; }) ? '102002' : '102001');
+  });
+  txFoot([{ label: 'Batal', click: function () { d ? saView(d.no) : txClose(); } }, 'grow', { label: 'Simpan', primary: true, click: function () {
+    var b = this; busy(b, true, 'Menyimpan');
+    run('saSave', { orig: d ? d.no : '', no: $('saNo').value, type: $('saType').value, company: $('saCo').value, party: $('saParty').value,
+      date: $('saDate').value, due: $('saDue').value, acc: $('saAcc').value, amount: $('saAmt').value, note: $('saNote').value })
+      .then(function (x) { busy(b, false); if (!x.ok) return txErrors(x.errors); saReload(x.message); })
+      .catch(function (e) { busy(b, false); txAlert('err', esc(errMsg(e))); });
+  } }]);
+}
+
+/* ---------- unduh CSV (dibuka di Excel) ---------- */
+function lapUnduhCsv() {
+  if (!LAP.csv) return;
+  var isi = LAP.csv.map(function (r) {
+    return r.map(function (c) { c = c === undefined || c === null ? '' : String(c); return /[";\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(';');
+  }).join('\r\n');
+  var blob = new Blob(['﻿' + isi], { type: 'text/csv;charset=utf-8' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = (LAP.title || 'laporan').replace(/[^\w\- ]+/g, ' ').trim() + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+</script>
+
+    <!-- ============================================================
+     PENGATURAN – database & tutup buku, saldo awal akun, daftar akun,
+     kategori item & pajak. Semua diubah dari aplikasi, bukan dari spreadsheet.
+     ============================================================ -->
+<style>
+  .pg-row { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px dashed var(--line); }
+  .pg-row:last-child { border-bottom: 0; }
+  .pg-row .grow { flex: 1; min-width: 0; }
+  .pg-row small { display: block; color: var(--muted); font-size: 12px; }
+  .pg-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .pg-acc { max-height: 340px; overflow: auto; margin: 0 -4px; }
+  .pg-acc .g { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); padding: 10px 4px 4px; }
+  .pg-acc .a { display: flex; gap: 8px; align-items: center; padding: 6px 4px; border-radius: 6px; cursor: pointer; font-size: 13.5px; }
+  .pg-acc .a:hover { background: var(--brand-softer); }
+  .pg-acc .a code { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: 11.5px; }
+  .pg-acc .a .sub { color: var(--muted); font-size: 12px; margin-left: auto; text-align: right; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+  .chips span { display: inline-flex; align-items: center; gap: 6px; background: #eef3f1; border-radius: 99px; padding: 4px 6px 4px 11px; font-size: 12.5px; font-weight: 600; }
+  .chips button { border: 0; background: #fff; width: 20px; height: 20px; border-radius: 99px; cursor: pointer; color: var(--muted); font-size: 12px; line-height: 1; }
+  .chips button:hover { color: var(--err); }
+  .add-line { display: flex; gap: 6px; }
+  .add-line input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+  table.ob { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.ob td { padding: 4px 6px; border-bottom: 1px solid var(--line-2); font-size: 13px; }
+  table.ob td:first-child { width: 48%; }
+  table.ob td input { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 7px; font: inherit; text-align: right; background: var(--panel); }
+  table.ob td input:focus { border-color: var(--brand); outline: 0; }
+  table.ob tr.g td { font-weight: 800; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); background: #fafbfb; padding-top: 10px; }
+  table.ob tr.lr td input { background: #f6f8f7; }
+  table.ob code { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: 11.5px; margin-right: 4px; }
+  table.ob th { text-align: right; font-size: 11.5px; color: var(--ink-2); padding: 6px; }
+  table.ob th:first-child { text-align: left; }
+  .ob-sum { position: sticky; bottom: -1px; background: var(--panel); border-top: 2px solid var(--brand); padding: 10px 6px; display: grid; grid-template-columns: 48% 1fr 1fr; gap: 6px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .ob-sum div { text-align: right; padding-right: 9px; }
+  .ob-sum div:first-child { text-align: left; }
+  .ob-cek .alert { margin-top: 8px; }
+  .rk { font-size: 12.5px; margin-top: 10px; max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .rk div { padding: 7px 10px; border-bottom: 1px solid var(--line-2); }
+  .rk div:last-child { border-bottom: 0; }
+  .rk small { display: block; color: var(--muted); }
+</style>
+
+<script>
+var PG = { coa: null, opsi: null, db: null };
+var PGUI = {
+  show: function () {
+    pgMount();
+    pgLoadDb(); pgLoadCoa(); pgLoadOpsi();
+  }
+};
+function pgAdmin() { return !!(S.info && S.info.admin); }
+function pgNum(s) {
+  s = String(s === null || s === undefined ? '' : s).trim();
+  if (!s) return 0;
+  s = s.replace(/[^\d,.\-]/g, '');
+  if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/[.,]/g, '');
+  var n = Number(s); return isNaN(n) ? NaN : n;
+}
+function pgFmt(n) { return n ? Math.round(n * 100) / 100 === Math.round(n) ? Math.round(n).toLocaleString('id-ID') : n.toLocaleString('id-ID') : ''; }
+
+function pgMount() {
+  if ($('pgDbCard')) return;
+  var box = document.querySelector('#page-settings .settings');
+  var html =
+    '<div class="card" id="pgDbCard"><div class="card-h"><h3>Database & tutup buku</h3><span id="pgDbChip"></span></div><div class="card-b" id="pgDb"><div class="loading"><span class="spin"></span></div></div></div>' +
+    '<div class="card"><div class="card-h"><h3>Saldo awal akun</h3><span id="pgObChip"></span></div><div class="card-b" id="pgOb"><div class="loading"><span class="spin"></span></div></div></div>' +
+    '<div class="card"><div class="card-h"><h3>Daftar akun</h3><button class="btn sm primary" id="pgAccAdd">＋ Akun</button></div><div class="card-b"><div class="pg-acc" id="pgAcc"><div class="loading"><span class="spin"></span></div></div></div></div>' +
+    '<div class="card"><div class="card-h"><h3>Kategori item & pajak</h3></div><div class="card-b" id="pgOpsi"><div class="loading"><span class="spin"></span></div></div></div>';
+  // taruh setelah kartu Pengguna (atau di awal)
+  var after = $('usersCard');
+  if (after) after.insertAdjacentHTML('afterend', html); else box.insertAdjacentHTML('afterbegin', html);
+  $('pgAccAdd').addEventListener('click', function () { pgAccForm(null); });
+  if (!pgAdmin()) $('pgAccAdd').style.display = 'none';
+}
+
+/* ---------- DATABASE ---------- */
+function pgLoadDb() {
+  run('dbInfo').then(function (d) { PG.db = d; pgRenderDb(); })
+    .catch(function (e) { $('pgDb').innerHTML = '<div class="alert err">' + esc(errMsg(e)) + '</div>'; });
+}
+function pgRenderDb(ringkasan) {
+  var d = PG.db, adm = pgAdmin(), th = d.tahunBaru;
+  $('pgDbChip').innerHTML = '<span class="chip ' + (d.pakaiBaru ? 'ok' : 'off') + '">' + (d.pakaiBaru ? 'database baru' : 'database utama') + '</span>';
+  var h = '<div class="pg-row"><div class="grow"><b>Sedang dipakai</b><small>' + esc(d.aktif.name) + ' · jurnal otomatis mulai ' + tglID(d.jurnalStart) + '</small></div><a class="btn sm" target="_blank" href="' + esc(d.aktif.url) + '">Buka ↗</a></div>';
+  if (d.pakaiBaru) h += '<div class="pg-row"><div class="grow"><b>Database lama (arsip)</b><small>' + esc(d.lama.name) + '</small></div><a class="btn sm" target="_blank" href="' + esc(d.lama.url) + '">Buka ↗</a></div>';
+  if (d.baru && !d.pakaiBaru) h += '<div class="pg-row"><div class="grow"><b>Database ' + esc(d.baru.info.tahun || '') + ' siap</b><small>' + esc(d.baru.name) + ' · dibuat ' + esc(d.baru.info.dibuat || '') +
+    (d.baru.info.uji ? ' · <b>uji coba</b> (saldo per ' + tglID(d.baru.info.per) + ')' : ' · saldo per ' + tglID(d.baru.info.per)) + '</small></div><a class="btn sm" target="_blank" href="' + esc(d.baru.url) + '">Buka ↗</a></div>';
+  h += '<div style="color:var(--ink-2);line-height:1.55;margin-top:8px;font-size:13px">' + (d.pakaiBaru
+    ? 'Aplikasi memakai database tahun berjalan. Database lama tetap utuh sebagai arsip.'
+    : 'Tutup buku: buat spreadsheet baru untuk tahun ' + th + '. Isinya master data, saldo awal akun, stok awal, dan dokumen yang masih berjalan. Database sekarang tidak diubah. Boleh dibuat berkali-kali untuk uji coba; yang dipakai adalah yang terakhir dibuat.') + '</div>';
+  if (adm) {
+    h += '<div class="pg-btns">';
+    if (!d.pakaiBaru) h += '<button class="btn" id="pgDbBuat">' + (d.baru ? 'Buat ulang database ' : 'Buat database ') + th + '</button>';
+    if (d.baru && !d.pakaiBaru) h += '<button class="btn primary" id="pgDbPakai">Mulai pakai database ' + esc(d.baru.info.tahun || th) + '</button>';
+    if (d.pakaiBaru) h += '<button class="btn" id="pgDbLama">Kembali ke database lama</button>';
+    h += '</div>';
+  }
+  h += '<div id="pgDbOut"></div>';
+  if (ringkasan) h += '<div class="rk">' + ringkasan.map(function (r) { return '<div><b>' + esc(r[0]) + '</b> ' + esc(r[1]) + (r[2] ? '<small>' + esc(r[2]) + '</small>' : '') + '</div>'; }).join('') + '</div>';
+  $('pgDb').innerHTML = h;
+  var konfirmasi = function (btn, teks, fn) {
+    $('pgDbOut').innerHTML = '<div class="alert warn">' + teks + '<div class="row" style="margin-top:8px;display:flex;gap:6px"><button class="btn sm" id="pgNo">Batal</button><button class="btn sm primary" id="pgYes">Ya, lanjutkan</button></div></div>';
+    $('pgNo').addEventListener('click', function () { $('pgDbOut').innerHTML = ''; });
+    $('pgYes').addEventListener('click', function () { $('pgDbOut').innerHTML = ''; fn(btn); });
+  };
+  if ($('pgDbBuat')) $('pgDbBuat').addEventListener('click', function () {
+    konfirmasi(this, 'Buat spreadsheet baru untuk tahun ' + th + '? Prosesnya bisa sampai 1–2 menit.', function (b) {
+      busy(b, true, 'Membuat… (1–2 menit)');
+      run('dbBuat', th).then(function (r) {
+        busy(b, false);
+        if (!r.ok) return $('pgDbOut').innerHTML = '<div class="alert err">' + esc(r.errors.join(' ')) + '</div>';
+        toast('✓ ' + r.message);
+        run('dbInfo').then(function (d2) { PG.db = d2; pgRenderDb(r.ringkasan); });
+      }).catch(function (e) { busy(b, false); $('pgDbOut').innerHTML = '<div class="alert err">' + esc(errMsg(e)) + '</div>'; });
+    });
+  });
+  if ($('pgDbPakai')) $('pgDbPakai').addEventListener('click', function () {
+    konfirmasi(this, 'Mulai sekarang semua pengguna akan bekerja di <b>' + esc(d.baru.name) + '</b>. Pastikan transaksi tahun lalu sudah lengkap dan saldo awal sudah dicek.', function (b) {
+      busy(b, true, 'Memindahkan');
+      run('dbPakaiBaru').then(function (r) { busy(b, false); toast('✓ ' + r.message); setTimeout(function () { location.reload(); }, 900); })
+        .catch(function (e) { busy(b, false); $('pgDbOut').innerHTML = '<div class="alert err">' + esc(errMsg(e)) + '</div>'; });
+    });
+  });
+  if ($('pgDbLama')) $('pgDbLama').addEventListener('click', function () {
+    konfirmasi(this, 'Kembali ke database lama? Transaksi yang sudah diinput di database baru tetap tersimpan di sana, tetapi tidak terlihat di aplikasi sampai Anda pindah lagi.', function (b) {
+      busy(b, true, 'Memindahkan');
+      run('dbPakaiLama').then(function (r) { busy(b, false); toast('✓ ' + r.message); setTimeout(function () { location.reload(); }, 900); })
+        .catch(function (e) { busy(b, false); $('pgDbOut').innerHTML = '<div class="alert err">' + esc(errMsg(e)) + '</div>'; });
+    });
+  });
+}
+
+/* ---------- DAFTAR AKUN & SALDO AWAL ---------- */
+function pgLoadCoa() {
+  return run('coaList').then(function (c) { PG.coa = c; pgRenderAcc(); pgRenderOb(); })
+    .catch(function (e) { $('pgAcc').innerHTML = $('pgOb').innerHTML = '<div class="alert err">' + esc(errMsg(e)) + '</div>'; });
+}
+function pgGroups() {
+  var order = [], map = {};
+  PG.coa.accounts.forEach(function (a) { var g = a.group || 'Lainnya'; if (!map[g]) { map[g] = []; order.push(g); } map[g].push(a); });
+  return order.map(function (g) { return { g: g, accs: map[g] }; });
+}
+function pgLR(a) { return /laba/i.test(a.acfor) || /^[4-9]/.test(a.code); }
+function pgRenderAcc() {
+  $('pgAcc').innerHTML = pgGroups().map(function (g) {
+    return '<div class="g">' + esc(g.g) + '</div>' + g.accs.map(function (a) {
+      return '<div class="a" data-code="' + esc(a.code) + '"><code>' + esc(a.code) + '</code><span>' + esc(a.name) + '</span>' +
+        (a.bank ? ' <span class="chip ok">kas/bank</span>' : '') + '<span class="sub">' + esc(a.sub) + '</span></div>';
+    }).join('');
+  }).join('') + '<div class="note" style="margin-top:8px">Akun dengan sub-kelompok yang mengandung kata <b>Kas</b> atau <b>Bank</b> otomatis muncul sebagai pilihan rekening pembayaran.</div>';
+  $('pgAcc').querySelectorAll('[data-code]').forEach(function (x) {
+    x.addEventListener('click', function () { pgAccForm(PG.coa.accounts.filter(function (a) { return a.code === x.dataset.code; })[0]); });
+  });
+}
+function pgAccForm(a) {
+  var c = PG.coa, adm = pgAdmin();
+  txDrawer(a ? a.code + ' · ' + a.name : 'Tambah akun', a ? (a.used ? 'Sudah dipakai transaksi: kode & kelompok tidak bisa diubah' : 'Belum dipakai transaksi') : 'Akun baru di daftar akun (CoA)');
+  var gOpts = c.groups.map(function (g) { return { v: g.g, l: g.g + ' (' + g.prefix + 'xxxx)' }; });
+  $('txdBody').innerHTML = '<div class="hgrid">' +
+    fld('Kelompok', selectHtml('acG', gOpts, a ? a.group : 'Aset'), '', true) +
+    fld('Kode akun', '<input id="acCode" inputmode="numeric" value="' + esc(a ? a.code : '') + '"' + (a ? ' disabled' : '') + '>', '', true) +
+    fld('Nama akun', '<input id="acName" value="' + esc(a ? a.name : '') + '">', '', true) +
+    fld('Sub-kelompok', '<input id="acSub" list="acSubs" value="' + esc(a ? a.sub : '') + '"><datalist id="acSubs">' + c.subs.map(function (s) { return '<option value="' + esc(s) + '">'; }).join('') + '</datalist>') +
+    fld('Saldo normal', selectHtml('acN', [{ v: 'DEBIT', l: 'Debit (bertambah di debit)' }, { v: 'KREDIT', l: 'Kredit (bertambah di kredit)' }], a ? a.normal : 'DEBIT'), '', true) +
+    '</div><div class="note">Contoh: rekening baru → kelompok <b>Aset</b>, sub-kelompok sama dengan Bank BRI, saldo normal Debit. Akun Laba Rugi (Pendapatan, HPP, Beban) otomatis ditutup ke Laba Ditahan saat tutup buku.</div>';
+  if (a && a.used) $('acG').disabled = true;
+  var saran = function () {
+    if (a) return;
+    var g = c.groups.filter(function (x) { return x.g === $('acG').value; })[0];
+    $('acN').value = g.normal;
+    var max = 0, sub = $('acSub').value.trim().toUpperCase();
+    c.accounts.forEach(function (x) { if (x.code.charAt(0) === g.prefix && (!sub || String(x.sub).toUpperCase() === sub)) max = Math.max(max, +x.code); });
+    if (!max) c.accounts.forEach(function (x) { if (x.code.charAt(0) === g.prefix) max = Math.max(max, Math.floor(+x.code / 1000) * 1000 + 1000); });
+    var kode = max ? max + 1 : +(g.prefix + '01001');
+    while (c.accounts.some(function (x) { return +x.code === kode; })) kode++;
+    $('acCode').value = String(kode);
+  };
+  $('acG').addEventListener('change', saran); $('acSub').addEventListener('change', saran); saran();
+  if (!adm) { txFoot([{ label: 'Tutup', click: txClose }]); return; }
+  var foot = [{ label: 'Batal', click: txClose }];
+  if (a && !a.used) foot.push({ label: 'Hapus akun', click: function () {
+    var b = this; busy(b, true, 'Menghapus');
+    run('coaDelete', a.code).then(function (r) { busy(b, false); if (!r.ok) return txErrors(r.errors); toast('✓ ' + r.message); txClose(); pgLoadCoa(); });
+  } });
+  foot.push('grow', { label: 'Simpan', primary: true, click: function () {
+    var b = this; busy(b, true, 'Menyimpan');
+    run('coaSave', { orig: a ? a.code : '', code: $('acCode').value, name: $('acName').value, group: $('acG').value, sub: $('acSub').value, normal: $('acN').value })
+      .then(function (r) { busy(b, false); if (!r.ok) return txErrors(r.errors); toast('✓ ' + r.message); txClose(); pgLoadCoa(); })
+      .catch(function (e) { busy(b, false); txAlert('err', esc(errMsg(e))); });
+  } });
+  txFoot(foot);
+}
+
+function pgRenderOb() {
+  var c = PG.coa, td = 0, tc = 0;
+  c.accounts.forEach(function (a) { td += a.openD; tc += a.openC; });
+  var ok = Math.abs(td - tc) < 0.5;
+  $('pgObChip').innerHTML = '<span class="chip ' + (ok ? 'ok' : 'warn') + '">' + (ok ? 'seimbang' : 'belum seimbang') + '</span>';
+  $('pgOb').innerHTML = '<div style="color:var(--ink-2);line-height:1.55;font-size:13px">Posisi setiap akun pada awal pembukuan: kas, rekening bank, piutang, persediaan, hutang, modal. Laporan Neraca dan saldo kas dihitung mulai dari angka ini.</div>' +
+    '<div class="kv" style="margin-top:10px"><div><small>Total debit</small><b>' + rp(td) + '</b></div><div><small>Total kredit</small><b>' + rp(tc) + '</b></div>' +
+    (ok ? '' : '<div><small>Selisih</small><b style="color:var(--warn)">' + rp(td - tc) + '</b></div>') + '</div>' +
+    '<div class="pg-btns"><button class="btn' + (pgAdmin() ? ' primary' : '') + '" id="pgObOpen">' + (pgAdmin() ? 'Atur saldo awal' : 'Lihat saldo awal') + '</button></div>';
+  $('pgObOpen').addEventListener('click', pgObForm);
+}
+
+function pgObForm() {
+  var c = PG.coa, adm = pgAdmin();
+  txDrawer('Saldo awal akun', 'Isi posisi per tanggal mulai pembukuan. Total debit harus sama dengan total kredit.');
+  var body = '<table class="ob"><thead><tr><th>Akun</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>';
+  pgGroups().forEach(function (g) {
+    body += '<tr class="g"><td colspan="3">' + esc(g.g) + '</td></tr>';
+    g.accs.forEach(function (a) {
+      var lr = pgLR(a);
+      body += '<tr class="' + (lr ? 'lr' : '') + '"><td><code>' + esc(a.code) + '</code>' + esc(a.name) + '</td>' +
+        '<td><input inputmode="decimal" data-d="' + esc(a.code) + '" value="' + pgFmt(a.openD) + '"' + (adm ? '' : ' disabled') + (a.normal === 'DEBIT' && !lr ? '' : ' placeholder="—"') + '></td>' +
+        '<td><input inputmode="decimal" data-c="' + esc(a.code) + '" value="' + pgFmt(a.openC) + '"' + (adm ? '' : ' disabled') + (a.normal === 'KREDIT' && !lr ? '' : ' placeholder="—"') + '></td></tr>';
+    });
+  });
+  body += '</tbody></table><div class="ob-sum"><div>Total</div><div id="obD"></div><div id="obC"></div></div><div class="ob-cek" id="obCek"></div>' +
+    '<div class="note">Akun Pendapatan, HPP, dan Beban (abu-abu) biasanya dikosongkan di awal tahun. Angka boleh ditulis 5.000.000 atau 5000000.</div>';
+  $('txdBody').innerHTML = body;
+  var ld = c.accounts.filter(function (a) { return /laba ditahan/i.test(a.name); })[0];
+  var hitung = function () {
+    var td = 0, tc = 0, bad = false, nilai = {};
+    $('txdBody').querySelectorAll('input[data-d],input[data-c]').forEach(function (i) {
+      var n = pgNum(i.value); if (isNaN(n) || n < 0) { bad = true; i.style.borderColor = 'var(--err)'; return; } i.style.borderColor = '';
+      var k = i.dataset.d || i.dataset.c; nilai[k] = (nilai[k] || 0) + (i.dataset.d ? n : -n);
+      if (i.dataset.d) td += n; else tc += n;
+    });
+    $('obD').textContent = rp(td); $('obC').textContent = rp(tc);
+    var sel = td - tc, h = '';
+    h += Math.abs(sel) < 0.5 ? '<div class="alert ok">✓ Seimbang.</div>'
+      : '<div class="alert warn"><b>Selisih ' + rp(sel) + '</b> (' + (sel > 0 ? 'debit lebih besar' : 'kredit lebih besar') + ').' +
+        (ld && adm ? ' <button class="btn sm" id="obBal" style="margin-left:6px">Seimbangkan ke ' + esc(ld.name) + '</button>' : '') + '</div>';
+    var k = c.cek;
+    if (typeof k.stockValue === 'number') {
+      var pv = nilai[k.persediaan] || 0;
+      if (Math.abs(pv - k.stockValue) > 1) h += '<div class="alert warn">Persediaan ' + rp(pv) + ', sedangkan nilai stok awal semua item ' + rp(k.stockValue) + '. Samakan, atau ubah stok awal / harga awal item di menu Item.</div>';
+    }
+    var pi = nilai[k.piutang] || 0;
+    if (Math.abs(pi - k.piutangInv) > 1) h += '<div class="alert warn">Piutang Usaha ' + rp(pi) + ', sedangkan invoice belum lunas di aplikasi ' + rp(k.piutangInv) + '.</div>';
+    Object.keys(k.saldoAwalDocs).forEach(function (code) {
+      var v = Math.abs(nilai[code] || 0), a = c.accounts.filter(function (x) { return x.code === code; })[0];
+      if (a && Math.abs(v - k.saldoAwalDocs[code]) > 1) h += '<div class="alert warn">' + esc(a.name) + ' ' + rp(v) + ', sedangkan rincian di Saldo awal dari tahun lalu (Laporan → Piutang & Hutang) ' + rp(k.saldoAwalDocs[code]) + '.</div>';
+    });
+    $('obCek').innerHTML = h;
+    if ($('obBal')) $('obBal').addEventListener('click', function () {
+      var di = $('txdBody').querySelector('input[data-d="' + ld.code + '"]'), ci = $('txdBody').querySelector('input[data-c="' + ld.code + '"]');
+      var cur = pgNum(ci.value) - pgNum(di.value) + sel;   // saldo kredit laba ditahan yang membuat seimbang
+      ci.value = cur > 0 ? pgFmt(cur) : ''; di.value = cur < 0 ? pgFmt(-cur) : '';
+      hitung();
+    });
+  };
+  $('txdBody').querySelector('table.ob').addEventListener('input', hitung);
+  hitung();
+  if (!adm) { txFoot([{ label: 'Tutup', click: txClose }]); return; }
+  txFoot([{ label: 'Batal', click: txClose }, 'grow', { label: 'Simpan saldo awal', primary: true, click: function () {
+    var b = this, list = [];
+    c.accounts.forEach(function (a) {
+      var d = pgNum($('txdBody').querySelector('input[data-d="' + a.code + '"]').value), cr = pgNum($('txdBody').querySelector('input[data-c="' + a.code + '"]').value);
+      list.push({ code: a.code, d: isNaN(d) ? 'x' : d, c: isNaN(cr) ? 'x' : cr });
+    });
+    busy(b, true, 'Menyimpan');
+    run('coaOpeningSave', list).then(function (r) {
+      busy(b, false);
+      if (!r.ok) return txErrors(r.errors);
+      toast((r.balanced ? '✓ ' : '⚠ ') + r.message, !r.balanced); txClose(); pgLoadCoa();
+      if (window.LAP) LAP.data = null;
+    }).catch(function (e) { busy(b, false); txAlert('err', esc(errMsg(e))); });
+  } }]);
+}
+
+/* ---------- KATEGORI & PAJAK ---------- */
+function pgLoadOpsi() {
+  run('opsiGet').then(function (o) { PG.opsi = o; pgRenderOpsi(); })
+    .catch(function (e) { $('pgOpsi').innerHTML = '<div class="alert err">' + esc(errMsg(e)) + '</div>'; });
+}
+function pgRenderOpsi() {
+  var o = PG.opsi, adm = pgAdmin();
+  var blok = function (kind, judul, list, ph, ket) {
+    return '<div style="margin-bottom:14px"><b style="font-size:13px">' + judul + '</b><div class="chips">' + list.map(function (x, i) {
+      var n = kind === 'kategori' ? (o.kategoriDipakai[x.toUpperCase()] || 0) : 0;
+      return '<span>' + esc(x) + (n ? ' <small style="color:var(--muted);font-weight:500">' + n + ' item</small>' : '') + (adm ? '<button data-k="' + kind + '" data-i="' + i + '" title="Hapus">✕</button>' : '') + '</span>';
+    }).join('') + '</div>' + (adm ? '<div class="add-line"><input id="op_' + kind + '" placeholder="' + ph + '"><button class="btn sm" data-add="' + kind + '">Tambah</button></div>' : '') +
+      '<div class="note" style="margin-top:4px">' + ket + '</div></div>';
+  };
+  $('pgOpsi').innerHTML = blok('kategori', 'Kategori item', o.kategori, 'mis. FILTER', 'Pilihan kategori di form Item. Kategori yang masih dipakai item tidak bisa dihapus.') +
+    blok('pajak', 'Pajak', o.pajak, 'mis. 12', 'Pilihan pajak di Quotation. Cukup tulis angka persennya.');
+  var simpan = function (kind, list) {
+    run('opsiSave', kind, list).then(function (r) {
+      if (!r.ok) return toast(r.errors.join(' '), true);
+      toast('✓ ' + r.message); PG.opsi[kind] = r.list; pgRenderOpsi();
+      if (window.TXS) TXS.opt = null;
+    }).catch(function (e) { toast(errMsg(e), true); });
+  };
+  $('pgOpsi').querySelectorAll('[data-i]').forEach(function (b) {
+    b.addEventListener('click', function () { var l = o[b.dataset.k].slice(); l.splice(+b.dataset.i, 1); simpan(b.dataset.k, l); });
+  });
+  $('pgOpsi').querySelectorAll('[data-add]').forEach(function (b) {
+    var k = b.dataset.add, inp = $('op_' + k);
+    var tambah = function () { if (!inp.value.trim()) return; simpan(k, o[k].concat([inp.value])); };
+    b.addEventListener('click', tambah);
+    inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') tambah(); });
+  });
+}
+</script>
+
   </main>
 </div>
 
@@ -1857,9 +2766,10 @@ function go(page, sub) {
   $('topRight').innerHTML = '';
   if (page === 'dashboard') { setTitle('Ringkasan usaha', 'Dashboard'); loadDashboard(); }
   if (page === 'master') { setEntity(sub || S.entity); }
-  if (page === 'settings') { setTitle('Sistem', 'Pengaturan'); renderSetupChip(); }
+  if (page === 'settings') { setTitle('Sistem', 'Pengaturan'); renderSetupChip(); PGUI.show(); }
   if (page === 'tx') { TXUI.show(sub); }
   if (page === 'jurnal') { JRUI.show(); }
+  if (page === 'laporan') { LAPUI.show(); }
   if (page === 'soon') {
     var s = SOON[sub]; $('soonIc').textContent = s[0]; $('soonTitle').textContent = s[1] + ' – segera hadir'; $('soonText').textContent = s[2];
     setTitle('Dalam pengembangan', s[1]);
@@ -2202,6 +3112,7 @@ $('btnCek').addEventListener('click', function () {
    ============================================================ */
 txInit();
 jrInit();
+lapInit();
 $('logoutBtn').addEventListener('click', keluar);
 $('lgEye').addEventListener('click', function () { var i = $('lgPass'); i.type = i.type === 'password' ? 'text' : 'password'; });
 try { $('lgUser').value = localStorage.getItem('nxts_last_user') || ''; } catch (e) {}
@@ -2241,7 +3152,7 @@ function formPengguna(u) {
   $('txdBody').innerHTML = '<div class="hgrid">' +
     fld('Username', '<input id="uUser" autocapitalize="none" value="' + esc(u ? u.username : '') + '"' + (u ? ' disabled' : '') + ' placeholder="mis. budi">', '', true) +
     fld('Nama', '<input id="uName" value="' + esc(u ? u.name : '') + '">', '', true) +
-    fld(u ? 'Reset password (kosongkan jika tidak diganti)' : 'Password (min. 8 karakter)', '<input id="uPass" type="text" autocomplete="off">', '', !u) +
+    fld(u ? 'Reset password (kosongkan jika tidak diganti)' : 'Password (min. 6 karakter)', '<input id="uPass" type="text" autocomplete="off">', '', !u) +
     '</div><label class="chk" style="margin-top:14px"><input type="checkbox" id="uAdmin"' + (u && u.admin ? ' checked' : '') + '> Admin (boleh kelola pengguna & Setup)</label>' +
     '<div class="note">Berikan username & password ke pengguna secara langsung. Pengguna bisa mengganti passwordnya sendiri di Pengaturan → Akun saya.</div>';
   txFoot([{ label: 'Batal', click: txClose }, 'grow', { label: 'Simpan', primary: true, id: 'uSave', click: function () {
