@@ -2384,7 +2384,12 @@ function pgLoadDb() {
 function pgRenderDb(ringkasan) {
   var d = PG.db, adm = pgAdmin(), th = d.tahunBaru;
   $('pgDbChip').innerHTML = '<span class="chip ' + (d.pakaiBaru ? 'ok' : 'off') + '">' + (d.pakaiBaru ? 'database baru' : 'database utama') + '</span>';
-  var h = '<div class="pg-row"><div class="grow"><b>Sedang dipakai</b><small>' + esc(d.aktif.name) + ' · jurnal otomatis mulai ' + tglID(d.jurnalStart) + '</small></div><a class="btn sm" target="_blank" href="' + esc(d.aktif.url) + '">Buka ↗</a></div>';
+  var h = '';
+  if (!d.pakaiBaru) h += '<div class="pg-row"><div class="grow"><b>Sumber data tutup buku</b><small>' +
+    (d.sumber ? esc(d.sumber.name) + (d.sumber.error ? ' · <b style="color:var(--err)">tidak bisa dibuka</b>' : ' · hanya dibaca, tidak diubah') : 'Spreadsheet aplikasi (' + esc(d.aktif.name) + ')') + '</small></div>' +
+    (d.sumber && d.sumber.url ? '<a class="btn sm" target="_blank" href="' + esc(d.sumber.url) + '">Buka ↗</a>' : '') +
+    (adm ? '<button class="btn sm" id="pgSumber">Ubah</button>' : '') + '</div><div id="pgSumberForm"></div>';
+  h += '<div class="pg-row"><div class="grow"><b>Sedang dipakai</b><small>' + esc(d.aktif.name) + ' · jurnal otomatis mulai ' + tglID(d.jurnalStart) + '</small></div><a class="btn sm" target="_blank" href="' + esc(d.aktif.url) + '">Buka ↗</a></div>';
   if (d.pakaiBaru) h += '<div class="pg-row"><div class="grow"><b>Database lama (arsip)</b><small>' + esc(d.lama.name) + '</small></div><a class="btn sm" target="_blank" href="' + esc(d.lama.url) + '">Buka ↗</a></div>';
   if (d.baru && !d.pakaiBaru) h += '<div class="pg-row"><div class="grow"><b>Database ' + esc(d.baru.info.tahun || '') + ' siap</b><small>' + esc(d.baru.name) + ' · dibuat ' + esc(d.baru.info.dibuat || '') +
     (d.baru.info.uji ? ' · <b>uji coba</b> (saldo per ' + tglID(d.baru.info.per) + ')' : ' · saldo per ' + tglID(d.baru.info.per)) + '</small></div><a class="btn sm" target="_blank" href="' + esc(d.baru.url) + '">Buka ↗</a></div>';
@@ -2406,9 +2411,21 @@ function pgRenderDb(ringkasan) {
     $('pgNo').addEventListener('click', function () { $('pgDbOut').innerHTML = ''; });
     $('pgYes').addEventListener('click', function () { $('pgDbOut').innerHTML = ''; fn(btn); });
   };
+  if ($('pgSumber')) $('pgSumber').addEventListener('click', function () {
+    $('pgSumberForm').innerHTML = '<div class="alert warn" style="margin-top:6px">Tempel link spreadsheet <b>asli</b> tempat transaksi dicatat. Database tahun baru akan diambil dari sana (spreadsheet itu tidak diubah). Kosongkan untuk memakai spreadsheet aplikasi.' +
+      '<div class="add-line" style="margin-top:8px"><input id="pgSumberUrl" placeholder="https://docs.google.com/spreadsheets/d/…" value="' + esc(d.sumber ? d.sumber.url : '') + '"><button class="btn sm primary" id="pgSumberSave">Simpan</button></div></div>';
+    $('pgSumberSave').addEventListener('click', function () {
+      var b = this; busy(b, true, 'Memeriksa');
+      run('dbSetSumber', $('pgSumberUrl').value).then(function (r) {
+        busy(b, false);
+        if (!r.ok) { $('pgSumberForm').insertAdjacentHTML('beforeend', '<div class="alert err">' + esc(r.errors.join(' ')) + '</div>'); return; }
+        toast('✓ ' + r.message); pgLoadDb();
+      }).catch(function (e) { busy(b, false); toast(errMsg(e), true); });
+    });
+  });
   if ($('pgDbBuat')) $('pgDbBuat').addEventListener('click', function () {
-    konfirmasi(this, 'Buat spreadsheet baru untuk tahun ' + th + '? Prosesnya bisa sampai 1–2 menit.', function (b) {
-      busy(b, true, 'Membuat… (1–2 menit)');
+    konfirmasi(this, 'Buat spreadsheet baru untuk tahun ' + th + ' dari <b>' + esc(d.sumber ? d.sumber.name : d.aktif.name) + '</b>? Prosesnya bisa sampai 2–4 menit.', function (b) {
+      busy(b, true, 'Membuat… (2–4 menit)');
       run('dbBuat', th).then(function (r) {
         busy(b, false);
         if (!r.ok) return $('pgDbOut').innerHTML = '<div class="alert err">' + esc(r.errors.join(' ')) + '</div>';
